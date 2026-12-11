@@ -2144,6 +2144,17 @@ fn test_exec() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn test_exec_no_extension_placeholder_keeps_dash_prefix() {
+    let te = TestEnv::new(&[], &["-rf.jpg"]);
+
+    te.assert_output(
+        &["--extension", "jpg", "--exec", "printf", "[%s]\\n", "{.}"],
+        "[./-rf]",
+    );
+}
+
 // TODO test for windows
 #[cfg(not(windows))]
 #[test]
@@ -2812,6 +2823,47 @@ fn test_custom_path_separator() {
         one=two=three=d.foo
         one=two=three=directory_foo=",
     );
+
+    te.assert_output(
+        &["foo", "./one", "--path-separator", "="],
+        ".=one=b.foo
+        .=one=two=c.foo
+        .=one=two=C.Foo2
+        .=one=two=three=d.foo
+        .=one=two=three=directory_foo=",
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn test_windows_explicit_current_dir_separator_consistency() {
+    let te = TestEnv::new(DEFAULT_DIRS, DEFAULT_FILES);
+
+    // Native Windows (cmd / PowerShell): MSYSTEM is unset, output uses native '\'
+    for search_path in [".", r".\"] {
+        let output = std::process::Command::new(te.test_exe())
+            .current_dir(te.test_root())
+            .env_remove("MSYSTEM")
+            .args(["b.foo", search_path])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(stdout.trim(), r".\one\b.foo");
+    }
+
+    // MSYS / Git Bash: MSYSTEM is set, output uses '/'
+    for search_path in [".", "./"] {
+        let output = std::process::Command::new(te.test_exe())
+            .current_dir(te.test_root())
+            .env("MSYSTEM", "MINGW64")
+            .args(["b.foo", search_path])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(stdout.trim(), "./one/b.foo");
+    }
 }
 
 #[test]
@@ -3355,5 +3407,32 @@ fn test_sanitize_recursive_link_msg() {
     te.assert_error(
         &["--follow", "--show-errors", "foo"],
         "[fd error]: File system loop found: ./loop/foo\\x1Bb points to an ancestor ./loop",
+    );
+}
+
+#[test]
+fn test_size_symlinks() {
+    let mut te = TestEnv::new(&["subdir"], &[]);
+
+    create_file_with_size(te.test_root().join("11_bytes.foo"), 11);
+    te.create_symlink("11_bytes.foo", "link_to_file")
+        .expect("failed to create file symlink");
+    te.create_symlink("subdir", "link_to_dir")
+        .expect("failed to create dir symlink");
+
+    // Without --follow, symlinks are not regular files so --size skips them.
+    te.assert_output(&["", "--size", "+0B"], "11_bytes.foo");
+    te.assert_output(&["", "--size", "11B"], "11_bytes.foo");
+
+    // With --follow, symlinks to regular files are followed and matched by target size.
+    te.assert_output(
+        &["", "--follow", "--size", "+0B"],
+        "11_bytes.foo
+        link_to_file",
+    );
+    te.assert_output(
+        &["", "--follow", "--size", "11B"],
+        "11_bytes.foo
+        link_to_file",
     );
 }

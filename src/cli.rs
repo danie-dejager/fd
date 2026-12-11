@@ -728,7 +728,7 @@ impl Opts {
         } else if !self.search_path.is_empty() {
             &self.search_path
         } else {
-            let current_directory = Path::new("./");
+            let current_directory = Path::new(".");
             ensure_current_directory_exists(current_directory)?;
             return Ok(vec![self.normalize_path(current_directory)]);
         };
@@ -753,9 +753,6 @@ impl Opts {
     fn normalize_path(&self, path: &Path) -> PathBuf {
         if self.absolute_path {
             filesystem::absolute_path(path.normalize().unwrap().as_path()).unwrap()
-        } else if path == Path::new(".") {
-            // Change "." to "./" as a workaround for https://github.com/BurntSushi/ripgrep/pull/2711
-            PathBuf::from("./")
         } else if path == Path::new("-") {
             // Prefix "-" so the underlying walker treats it as a path.
             // See sharkdp/fd#849.
@@ -935,6 +932,7 @@ impl clap::Args for Exec {
                        '{{':   literal '{' (for escaping)\n  \
                        '}}':   literal '}' (for escaping)\n\n\
                      If no placeholder is present, an implicit \"{}\" at the end is assumed.\n\n\
+                     Placeholders are passed through the shell, so shell quoting rules apply. Quote the placeholder if your shell would otherwise expand or transform it (for example, \"{}\").\n\n\
                      Examples:\n\n  \
                        - find all *.zip files and unzip them:\n\n      \
                            fd -e zip -x unzip\n\n  \
@@ -970,6 +968,7 @@ impl clap::Args for Exec {
                        '{{':   literal '{' (for escaping)\n  \
                        '}}':   literal '}' (for escaping)\n\n\
                      If no placeholder is present, an implicit \"{}\" at the end is assumed.\n\n\
+                     Placeholders are passed through the shell, so shell quoting rules apply. Quote the placeholder if your shell would otherwise expand or transform it (for example, \"{}\").\n\n\
                      Examples:\n\n  \
                        - Find all test_*.py files and open them in your favorite editor:\n\n      \
                            fd -g 'test_*.py' -X vim\n\n  \
